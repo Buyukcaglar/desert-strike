@@ -1,24 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* scene_desert.c - where Desert Strike (DOS, CD) keeps its world. See scene.h. */
 #include "scene.h"
+#include "rec.h"
 
 /* The map: blocks of 64x64 tiles, 12 in a row whatever the level; a tile is 8x8 pixels. */
+static uint32_t base, table;
+static void ids(int tx, int ty, int n, uint16_t *to)
+{
+    while (n > 0) {
+        const uint32_t seg = scene_word((uint16_t)(table + (uint32_t)(ty >> 6) * 24 + (uint32_t)(tx >> 6) * 2)) + base;
+        const int k = 64 - (tx & 63) < n ? 64 - (tx & 63) : n;
+        rd_block((uint8_t *)to, (seg << 4 & 0xfffff) + (uint32_t)((ty & 63) * 128 + (tx & 63) * 2), (uint32_t)k * 2);
+        to += k; tx += k; n -= k;
+    }
+}
+static uint32_t first(uint32_t n) { return n << 6; }
+static void draw(uint8_t *to, const uint8_t *p, uint32_t n)
+{
+    int r;
+    (void)n;
+    for (r = 0; r < 8; r++) memcpy(to + r * SCENE_W, p + r * 8, 8);
+}
 static void map(const SceneGame *g, Scene *s)
 {
-    static uint8_t tile[0x10000];
-    const uint32_t t = (uint32_t)(uint16_t)(scene_map_ptr((uint16_t)scene_word(0xaf6c)) + 1) << 4, base = scene_word(0xaf6e);
-    const uint16_t table = (uint16_t)scene_word((uint16_t)(0xb10c + scene_word(0x664a) * 2));
-    int x, y, i, r;
+    const SceneTiles t = {8, (uint32_t)(uint16_t)(scene_map_ptr((uint16_t)scene_word(0xaf6c)) + 1) << 4, ids, first, draw};
     (void)g;
-    for (i = 0; i < 0x10000; i += 4) { const uint32_t v = rd(t + (uint32_t)i, 4); memcpy(tile + i, &v, 4); }
-    for (y = s->y & ~7; y < s->y + s->h; y += 8) for (x = s->x & ~7; x < s->x + s->w; x += 8) {
-        const uint32_t seg = scene_word((uint16_t)(table + (y >> 9) * 24 + (x >> 9) * 2)) + base;
-        const uint8_t *p = tile + (rd((seg << 4 & 0xfffff) + (uint32_t)((y >> 3 & 63) * 128 + (x >> 3 & 63) * 2), 2) << 6 & 0xffff);
-        for (r = 0; r < 8; r++) {
-            const int py = y + r - s->y, a = x < s->x ? s->x - x : 0, b = x + 8 > s->x + s->w ? s->x + s->w - x : 8;
-            if (py >= 0 && py < s->h) memcpy(s->map + py * SCENE_W + x + a - s->x, p + r * 8 + a, (size_t)(b - a));
-        }
-    }
+    base = scene_word(0xaf6e);
+    table = scene_word((uint16_t)(0xb10c + scene_word(0x664a) * 2));
+    scene_tiles(s, &t);
 }
 
 const SceneGame scene_game = {
@@ -28,6 +37,10 @@ const SceneGame scene_game = {
     .free_seg = 2, .queue_seg = 0x1d52, .queue_n = 0x1d54, .queue_max = 0x1d56, .sort_n = 0x6990, .statics = 0x68e0,
     .head_arg = 0x258a, .block_arg = 0x25a0, .blocks = 0x68b4, .blocks_now = 0x68ee,
     .emit_static = 0xe170, .emit_moving = 0xe740, .map = map};
+
+const struct RecIdle rec_idle[] = {
+    {0x137e, false}, {0x1388, false}, {0x1476, false}, {0x15d3, false}, {0x1f7f, false}, {0x3a90, false}, {0x3dc3, false}, {0x3dd6, false}, {0x3ece, false}, {0x42b1, false},
+    {0x0a80, true}, {0x0a85, true}, {0x0a96, true}, {0x0a9b, true}, {0x0b38, true}, {0x0b3d, true}, {0x0eab, true}, {0, false}};
 
 /* the music device the player chose in the options: 0 none, 1 AdLib, 2 Sound Blaster, 3 MT-32, 4 Sound Canvas */
 const uint32_t dos_music_at = 0x1532 * 16 + 0x2329;     /* data segment, from where the program is loaded */
